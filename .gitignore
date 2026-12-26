@@ -1,0 +1,19 @@
+﻿# Maven / сборка
+target/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Большие дампы и кэши
+*.hprof
+*.hprof.*
+*.hwcache
+heap.hprof*
+
+# Логи и результаты тестов
+*.log
+file-bench-data/
+benchmark.json
+threaddump.json
+jmh-result.json

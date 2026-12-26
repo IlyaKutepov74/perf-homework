@@ -1,0 +1,6 @@
+# Формат: Название;Цена
+Laptop Pro;1200
+Mechanical Keyboard;150
+Monitor 27;350
+Mouse Wireless;60
+Dock Station;180

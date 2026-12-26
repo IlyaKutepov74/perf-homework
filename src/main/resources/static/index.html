@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>REST polling vs WebSocket</title>
+    <style>
+        body { font-family: sans-serif; margin: 20px; background: #f7f7f7; }
+        button { padding: 10px 16px; margin-right: 10px; cursor: pointer; font-size: 14px; }
+        #log {
+            margin-top: 20px;
+            padding: 12px;
+            background: #111;
+            color: #0f0;
+            font-family: monospace;
+            white-space: pre-wrap;
+            min-height: 160px;
+            max-height: 300px;
+            overflow-y: auto;
+            border-radius: 4px;
+        }
+        .metrics { margin-top: 14px; font-weight: bold; font-size: 15px; color: #222; }
+        .panel { margin-top: 20px; padding: 16px; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body>
+<h2>Сравнение REST + Polling и WebSocket</h2>
+<div class="panel">
+    <label>Задержка обработки (мс):
+        <input id="delay" type="number" value="5000" style="width:90px">
+    </label>
+    <br><br>
+    <button id="btnRest">Запустить REST + Polling</button>
+    <button id="btnWs">Запустить WebSocket</button>
+</div>
+
+<div id="result" class="metrics"></div>
+<div id="log"></div>
+
+<script>
+    const logEl = document.getElementById('log');
+    const resultEl = document.getElementById('result');
+    const delayInput = document.getElementById('delay');
+
+    function log(msg) {
+        logEl.textContent += msg + '\n';
+        logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function clearLog() {
+        logEl.textContent = '';
+        resultEl.textContent = '';
+    }
+
+    function byteLength(str) {
+        return new TextEncoder().encode(str).length;
+    }
+
+    // REST + polling
+    document.getElementById('btnRest').onclick = async () => {
+        clearLog();
+        const delay = Number(delayInput.value);
+        const startTime = performance.now();
+        let httpRequests = 0;
+        let totalBytes = 0;
+
+        log('REST + Polling: старт...');
+        try {
+            const startResp = await fetch('/api/parse/start?delayMs=' + delay, { method: 'POST' });
+            httpRequests++;
+            const startText = await startResp.text();
+            totalBytes += byteLength(startText);
+            const startJson = JSON.parse(startText);
+            const taskId = startJson.taskId;
+            log('Получен taskId: ' + taskId + ', bytes=' + byteLength(startText));
+
+            let status = 'PROCESSING';
+            let data = null;
+            while (status === 'PROCESSING') {
+                await new Promise(r => setTimeout(r, 500));
+                const resp = await fetch('/api/parse/status/' + taskId);
+                httpRequests++;
+                const text = await resp.text();
+                totalBytes += byteLength(text);
+                const json = JSON.parse(text);
+                status = json.status;
+                log(`Poll #${httpRequests - 1}: status=${status}, bytes=${byteLength(text)}`);
+                if (status === 'DONE') {
+                    data = json.data;
+                }
+            }
+
+            const elapsed = Math.round(performance.now() - startTime);
+            resultEl.textContent =
+                `REST+Polling: HTTP-запросов=${httpRequests}, байт=${totalBytes}, время=${elapsed} мс, элементов=${data ? data.length : 0}`;
+            log('REST + Polling завершён.');
+        } catch (e) {
+            log('Ошибка REST: ' + e);
+        }
+    };
+
+    // WebSocket
+    document.getElementById('btnWs').onclick = () => {
+        clearLog();
+        const delay = Number(delayInput.value);
+        const startTime = performance.now();
+        let wsMessages = 0;
+        let totalBytes = 0;
+
+        log('WebSocket: подключение...');
+        const ws = new WebSocket(`ws://${location.host}/ws/parse`);
+
+        ws.onopen = () => {
+            log('WebSocket соединение открыто.');
+            const req = JSON.stringify({ action: 'start', delayMs: delay });
+            ws.send(req);
+            wsMessages++;
+            totalBytes += byteLength(req);
+        };
+
+        ws.onmessage = (event) => {
+            wsMessages++;
+            totalBytes += byteLength(event.data);
+            const elapsed = Math.round(performance.now() - startTime);
+            const json = JSON.parse(event.data);
+            const data = json.data;
+            log(`WS сообщение получено: status=${json.status}, bytes=${byteLength(event.data)}`);
+            resultEl.textContent =
+                `WebSocket: WS-сообщений=${wsMessages}, байт=${totalBytes}, время=${elapsed} мс, элементов=${data ? data.length : 0}`;
+            ws.close();
+        };
+
+        ws.onerror = (e) => {
+            log('WebSocket ошибка');
+        };
+
+        ws.onclose = () => {
+            log('WebSocket закрыт.');
+        };
+    };
+</script>
+</body>
+</html>
